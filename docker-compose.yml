@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     networks: [edge]
 
-# The web server's Caddy (github.com/NicolasMahn/web-server) sends
+# The web server's Caddy (github.com/NicolasMahn/devops) sends
 # acvi-stuttgart.de here over this network, so no port is published.
 networks:
   edge:
