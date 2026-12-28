@@ -26,3 +26,10 @@ momentum.nicolas-mahn.de {
 	encode zstd gzip
 	reverse_proxy momentum-site:80
 }
+
+# Kanaster runs in its own stack (/opt/kanaster, shipped by deploy/deploy.sh in
+# github.com/NicolasMahn/kanaster), which joins this one's network like JudgeYou.
+kanaster.nicolas-mahn.de {
+	encode zstd gzip
+	reverse_proxy kanaster:8000
+}
