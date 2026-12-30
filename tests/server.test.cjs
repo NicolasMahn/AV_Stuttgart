@@ -10,8 +10,8 @@ const { after, before, test } = require('node:test');
 const root = path.resolve(__dirname, '..');
 const indexHtml = '<!doctype html><html><body><div id="root">Fixture app</div></body></html>';
 let fixture;
-let server;
 let baseURL;
+const servers = [];
 
 before(async () => {
   // Run the real server in isolation so tests never change saved analytics or a local build.
@@ -23,17 +23,22 @@ before(async () => {
   await fs.writeFile(path.join(fixture, 'build', 'assets', 'fixture.txt'), 'static fixture');
   await fs.writeFile(path.join(fixture, 'build', 'content_de.yaml'), 'Ethik: []\n');
 
+  baseURL = await startServer('test-password');
+});
+
+async function startServer(password) {
   const reservation = net.createServer();
   reservation.listen(0, '127.0.0.1');
   await once(reservation, 'listening');
   const port = reservation.address().port;
   await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
-  baseURL = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['server.js'], {
+  const server = spawn(process.execPath, ['server.js'], {
     cwd: fixture,
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ANALYTICS_PASSWORD: 'test-password' },
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ANALYTICS_PASSWORD: password },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+  servers.push(server);
 
   await new Promise((resolve, reject) => {
     let output = '';
@@ -56,10 +61,12 @@ before(async () => {
     server.once('error', onError);
     server.once('exit', onExit);
   });
-});
+  return `http://127.0.0.1:${port}`;
+}
 
 after(async () => {
-  if (server && server.exitCode === null && server.signalCode === null) {
+  for (const server of servers) {
+    if (server.exitCode !== null || server.signalCode !== null) continue;
     const exited = once(server, 'exit');
     server.kill();
     await exited;
@@ -67,12 +74,18 @@ after(async () => {
   if (fixture) await fs.rm(fixture, { recursive: true, force: true });
 });
 
-function postJSON(route, body) {
-  return fetch(`${baseURL}${route}`, {
+function postJSON(route, body, base = baseURL) {
+  return fetch(`${base}${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+async function fetchAsAdmin(url) {
+  const login = await postJSON('/api/analytics/auth', { password: 'test-password' });
+  const { token } = await login.json();
+  return fetch(url, { headers: { authorization: `Bearer ${token}` } });
 }
 
 test('serves the built app, public content and static files with HTTP caching and ranges', async () => {
@@ -122,7 +135,7 @@ test('rejects malformed and oversized JSON without persisting analytics', async 
   assert.equal(oversized.status, 413);
   assert.doesNotMatch(await oversized.text(), /PayloadTooLargeError|server\.js|node_modules/);
 
-  const summary = await fetch(`${baseURL}/api/analytics/summary`);
+  const summary = await fetchAsAdmin(`${baseURL}/api/analytics/summary`);
   assert.equal(summary.status, 200);
   assert.equal((await summary.json()).totalEvents, 0);
   await assert.rejects(fs.access(path.join(fixture, 'analytics')), { code: 'ENOENT' });
@@ -155,7 +168,7 @@ test('persists valid tracking data and includes it in summary and exports', asyn
     assert.ok(ip.includes('127.0.0.1'));
   });
 
-  const summaryResponse = await fetch(`${baseURL}/api/analytics/summary`);
+  const summaryResponse = await fetchAsAdmin(`${baseURL}/api/analytics/summary`);
   assert.equal(summaryResponse.status, 200);
   const summary = await summaryResponse.json();
   assert.equal(summary.totalEvents, 3);
@@ -168,28 +181,54 @@ test('persists valid tracking data and includes it in summary and exports', asyn
 
   for (const file of files) {
     const date = file.slice('analytics-'.length, -'.jsonl'.length);
-    const daily = await fetch(`${baseURL}/api/analytics/export?date=${date}`);
+    const daily = await fetchAsAdmin(`${baseURL}/api/analytics/export?date=${date}`);
     assert.equal(daily.status, 200);
     const data = await daily.json();
     assert.equal(data.date, date);
     assert.deepEqual(data.events, persisted.filter(event => event.serverTimestamp.startsWith(date)));
     assert.equal(data.count, data.events.length);
   }
-  const exported = await fetch(`${baseURL}/api/analytics/export-all`);
+  const exported = await fetchAsAdmin(`${baseURL}/api/analytics/export-all`);
   assert.equal(exported.status, 200);
   const data = await exported.json();
   assert.equal(data.count, events.length);
   assert.deepEqual(data.events, persisted);
 });
 
-test('checks analytics passwords and validates missing export dates', async () => {
-  const accepted = await postJSON('/api/analytics/auth', { password: 'test-password' });
-  assert.equal(accepted.status, 200);
-  assert.deepEqual(await accepted.json(), { success: true });
-  const rejected = await postJSON('/api/analytics/auth', { password: 'wrong-password' });
-  assert.equal(rejected.status, 200);
-  assert.deepEqual(await rejected.json(), { success: false, message: 'Invalid password' });
-  const missingDate = await fetch(`${baseURL}/api/analytics/export`);
+test('refuses analytics data without a valid login', async () => {
+  for (const route of ['summary', 'export', 'export?date=2026-01-01', 'export-all', 'not-a-route']) {
+    for (const authorization of [undefined, 'Bearer ', 'Bearer undefined', 'Bearer test-password']) {
+      const response = await fetch(`${baseURL}/api/analytics/${route}`, {
+        headers: authorization ? { authorization } : {},
+      });
+      assert.equal(response.status, 401, `${route} with ${authorization}`);
+      assert.deepEqual(await response.json(), { error: 'Login required' });
+    }
+  }
+});
+
+test('rejects wrong and missing passwords', async () => {
+  for (const body of [{ password: 'wrong-password' }, { password: '' }, {}]) {
+    const response = await postJSON('/api/analytics/auth', body);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: 'Invalid password' });
+  }
+});
+
+test('refuses every login when no password is configured', async () => {
+  // docker compose passes an empty string when the variable is unset.
+  const unconfigured = await startServer('');
+  const response = await postJSON('/api/analytics/auth', { password: '' }, unconfigured);
+  assert.equal(response.status, 401);
+});
+
+test('does not let other websites read responses', async () => {
+  const response = await fetch(`${baseURL}/api/analytics/summary`, { headers: { origin: 'https://example.com' } });
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+});
+
+test('validates missing export dates', async () => {
+  const missingDate = await fetchAsAdmin(`${baseURL}/api/analytics/export`);
   assert.equal(missingDate.status, 400);
   assert.deepEqual(await missingDate.json(), { error: 'Date parameter required (YYYY-MM-DD)' });
 });

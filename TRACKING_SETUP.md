@@ -45,14 +45,14 @@ I've implemented a complete analytics tracking system for your website with the 
 A password-protected web dashboard is available at `/analytics`
 
 - **URL:** `http://localhost:3001/analytics`
-- **Default Password:** `admin123`
+- **Password:** the `ANALYTICS_PASSWORD` environment variable
 - **Features:**
   - View visitor statistics
   - See most clicked links
   - Export data as JSON or CSV
   - Filter by date
 
-⚠️ **IMPORTANT:** Change the default password! See `ANALYTICS_DASHBOARD.md` for details.
+Without `ANALYTICS_PASSWORD`, every login is refused. See `ANALYTICS_DASHBOARD.md` for details.
 
 ## How to Test It
 
@@ -92,7 +92,7 @@ npm run build:serve
 ### Option 1: Web Dashboard (Recommended)
 
 1. Visit `http://localhost:3001/analytics`
-2. Login with password (default: `admin123`)
+2. Login with the `ANALYTICS_PASSWORD`
 3. View stats, click links, export data
 
 ### Option 2: Command Line
@@ -125,11 +125,15 @@ node view-analytics.js all
 Or access via HTTP endpoints:
 
 ```bash
+# Log in
+TOKEN=$(curl -s http://localhost:3001/api/analytics/auth -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$ANALYTICS_PASSWORD\"}" | jq -r .token)
+
 # Get summary
-curl http://localhost:3001/api/analytics/summary
+curl -H "Authorization: Bearer $TOKEN" http://localhost:3001/api/analytics/summary
 
 # Export data for a date
-curl http://localhost:3001/api/analytics/export?date=2024-11-14
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:3001/api/analytics/export?date=2024-11-14"
 ```
 
 ## Data Storage
@@ -190,15 +194,14 @@ The system is GDPR compliant because:
 
 ## Next Steps
 
-### 1. Change Analytics Password
-**CRITICAL:** Change the default password immediately!
+### 1. Set the Analytics Password
 
 ```bash
 # Set environment variable
 export ANALYTICS_PASSWORD="your-secure-password"
 ```
 
-Or edit `server.js` line 9. See `ANALYTICS_DASHBOARD.md` for details.
+See `ANALYTICS_DASHBOARD.md` for details.
 
 ### 2. Update Privacy Policy
 Update your privacy policy (`src/Datenschutz.js`) to mention:
@@ -257,7 +260,6 @@ Consider adding:
 
 - Analytics files contain IP addresses
 - Protect `/analytics` directory from public web access
-- Consider implementing authentication for analytics endpoints
 - Regularly backup analytics data
 - Implement data retention policies (delete old data after X months)
 

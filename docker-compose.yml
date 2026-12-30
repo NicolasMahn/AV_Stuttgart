@@ -10,7 +10,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
-      - ANALYTICS_PASSWORD=${ANALYTICS_PASSWORD:-changeme}
+      - ANALYTICS_PASSWORD=${ANALYTICS_PASSWORD}
     volumes:
       # Persist analytics data outside container
       - ./analytics:/app/analytics

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import './Analytics.css';
 
+const TOKEN_KEY = 'analytics_token';
+
 const Analytics = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState('');
@@ -14,8 +16,7 @@ const Analytics = () => {
 
   // Check if already authenticated
   useEffect(() => {
-    const authToken = sessionStorage.getItem('analytics_auth');
-    if (authToken === 'authenticated') {
+    if (sessionStorage.getItem(TOKEN_KEY)) {
       setIsAuthenticated(true);
       loadAnalytics();
     }
@@ -33,15 +34,16 @@ const Analytics = () => {
         body: JSON.stringify({ password })
       });
 
-      const data = await response.json();
-
-      if (data.success) {
-        sessionStorage.setItem('analytics_auth', 'authenticated');
-        setIsAuthenticated(true);
-        loadAnalytics();
-      } else {
+      if (response.status === 401) {
         setError('Falsches Passwort / Wrong password');
+        return;
       }
+      if (!response.ok) throw new Error(`Login failed: ${response.status}`);
+
+      const { token } = await response.json();
+      sessionStorage.setItem(TOKEN_KEY, token);
+      setIsAuthenticated(true);
+      loadAnalytics();
     } catch (err) {
       setError('Verbindungsfehler / Connection error');
     } finally {
@@ -50,17 +52,25 @@ const Analytics = () => {
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem('analytics_auth');
+    sessionStorage.removeItem(TOKEN_KEY);
     setIsAuthenticated(false);
     setSummary(null);
     setPassword('');
   };
 
+  const fetchAnalytics = async (route) => {
+    const response = await fetch(`/api/analytics/${route}`, {
+      headers: { Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY)}` }
+    });
+    // The session expired or the server restarted.
+    if (response.status === 401) handleLogout();
+    if (!response.ok) throw new Error(`Analytics request failed: ${response.status}`);
+    return response.json();
+  };
+
   const loadAnalytics = async () => {
     try {
-      const response = await fetch('/api/analytics/summary');
-      const data = await response.json();
-      setSummary(data);
+      setSummary(await fetchAnalytics('summary'));
     } catch (err) {
       console.error('Failed to load analytics:', err);
     }
@@ -68,8 +78,7 @@ const Analytics = () => {
 
   const downloadData = async (date) => {
     try {
-      const response = await fetch(`/api/analytics/export?date=${date}`);
-      const data = await response.json();
+      const data = await fetchAnalytics(`export?date=${date}`);
       
       // Create downloadable file
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -88,8 +97,7 @@ const Analytics = () => {
 
   const downloadAllData = async () => {
     try {
-      const response = await fetch('/api/analytics/export-all');
-      const data = await response.json();
+      const data = await fetchAnalytics('export-all');
       
       // Create downloadable file
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });

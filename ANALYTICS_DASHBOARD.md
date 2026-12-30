@@ -6,15 +6,9 @@ The analytics dashboard provides a web-based interface to view and export tracki
 
 Visit: **`https://your-domain.com/analytics`** or **`http://localhost:3001/analytics`** (in development)
 
-## Default Password
+## Setting the Password
 
-**Default password:** `admin123`
-
-⚠️ **IMPORTANT:** Change this password immediately!
-
-## Changing the Password
-
-### Method 1: Environment Variable (Recommended)
+There is no default password. Until `ANALYTICS_PASSWORD` is set, every login is refused.
 
 Set the `ANALYTICS_PASSWORD` environment variable:
 
@@ -30,14 +24,6 @@ node server.js
 # Windows (PowerShell)
 $env:ANALYTICS_PASSWORD="your-secure-password"
 node server.js
-```
-
-### Method 2: Edit server.js
-
-Open `server.js` and change line 9:
-
-```javascript
-const ANALYTICS_PASSWORD = process.env.ANALYTICS_PASSWORD || 'your-secure-password';
 ```
 
 ### For Production Deployment
@@ -107,27 +93,17 @@ Three export options:
 
 ## Security
 
-### Session-Based Authentication
-- Authentication is stored in `sessionStorage`
-- Expires when browser tab is closed
-- No authentication cookies stored
-
-### Password Protection
-- Simple password check (single password for all users)
-- Password sent via HTTPS in production
-- For better security, consider implementing:
-  - Multiple user accounts
-  - Hashed passwords
-  - JWT tokens
-  - Rate limiting
+### Login
+- The server checks the password and returns a random session token. Every analytics request except the login needs that token.
+- The server accepts a token for 12 hours, or until it restarts. Logging out or closing the tab makes the browser forget it.
+- All users share one password.
 
 ### Best Practices
-1. **Change the default password immediately**
-2. **Use a strong password** (12+ characters, mix of letters, numbers, symbols)
-3. **Don't share the password** in public repositories
-4. **Use environment variables** instead of hardcoding
-5. **Enable HTTPS** in production
-6. **Consider IP whitelisting** for extra security
+1. **Use a strong password** (12+ characters, mix of letters, numbers, symbols)
+2. **Don't share the password** in public repositories
+3. **Use environment variables** instead of hardcoding
+4. **Enable HTTPS** in production
+5. **Consider IP whitelisting** for extra security
 
 ## Data Privacy
 

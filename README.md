@@ -8,7 +8,7 @@ Geprüft mit den aktuellen npm-Advisory-Daten:
 - `my-app`: `npm audit --prefix my-app` meldet **0** Schwachstellen einschließlich der Build-/Testwerkzeuge. Die eigenständige Starter-App bleibt erhalten. Docker und das Deployment verwenden ausschließlich die Root-App mit `server.js`; kein Script verweist auf `my-app` als Teil des ausgelieferten Builds.
 - Root einschließlich Entwicklungswerkzeugen: **14 moderate betroffene Pakete**, keine hohen oder kritischen Befunde. Alle hängen an `@applitools/eyes-playwright`. Ursache sind [glob 13.0.7](https://github.com/advisories/GHSA-qxr8-q827-836c), [minimatch 10.2.6](https://github.com/advisories/GHSA-g3hv-75wg-m249), [semver 7.6.2](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) und [fast-xml-parser 5.12.0](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc). Die korrigierten Versionen passen nicht zu den Vorgaben der Elternpakete. Applitools wird von keinem vorhandenen Test oder Anwendungscode aufgerufen und bleibt ausschließlich eine Entwicklungsabhängigkeit. Keine erzwungenen Overrides.
 
-Die Prüfungen betreffen npm-Abhängigkeiten in diesem Stand, nicht bereits laufende Deployments oder alle Anwendungssicherheitsprobleme. Bereits vorhanden und weiterhin offen: Die Analytics-Lese-/Export-API prüft das Passwort nicht serverseitig; außerdem erlaubt die CORS-Middleware fremde Origins. Eine fehlerfreie Dependency-Prüfung behebt diese Zugriffskontrollen nicht.
+Die Prüfungen betreffen npm-Abhängigkeiten in diesem Stand, nicht bereits laufende Deployments oder alle Anwendungssicherheitsprobleme.
 
 ## Lokal entwickeln und prüfen
 
