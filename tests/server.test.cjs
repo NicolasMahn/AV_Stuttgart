@@ -10,8 +10,8 @@ const { after, before, test } = require('node:test');
 const root = path.resolve(__dirname, '..');
 const indexHtml = '<!doctype html><html><body><div id="root">Fixture app</div></body></html>';
 let fixture;
-let server;
 let baseURL;
+const servers = [];
 
 before(async () => {
   // Run the real server in isolation so tests never change saved analytics or a local build.
@@ -23,17 +23,22 @@ before(async () => {
   await fs.writeFile(path.join(fixture, 'build', 'assets', 'fixture.txt'), 'static fixture');
   await fs.writeFile(path.join(fixture, 'build', 'content_de.yaml'), 'Ethik: []\n');
 
+  baseURL = await startServer('test-password');
+});
+
+async function startServer(password) {
   const reservation = net.createServer();
   reservation.listen(0, '127.0.0.1');
   await once(reservation, 'listening');
   const port = reservation.address().port;
   await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
-  baseURL = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['server.js'], {
+  const server = spawn(process.execPath, ['server.js'], {
     cwd: fixture,
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ANALYTICS_PASSWORD: 'test-password' },
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), ANALYTICS_PASSWORD: password },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+  servers.push(server);
 
   await new Promise((resolve, reject) => {
     let output = '';
@@ -56,10 +61,12 @@ before(async () => {
     server.once('error', onError);
     server.once('exit', onExit);
   });
-});
+  return `http://127.0.0.1:${port}`;
+}
 
 after(async () => {
-  if (server && server.exitCode === null && server.signalCode === null) {
+  for (const server of servers) {
+    if (server.exitCode !== null || server.signalCode !== null) continue;
     const exited = once(server, 'exit');
     server.kill();
     await exited;
@@ -67,8 +74,8 @@ after(async () => {
   if (fixture) await fs.rm(fixture, { recursive: true, force: true });
 });
 
-function postJSON(route, body) {
-  return fetch(`${baseURL}${route}`, {
+function postJSON(route, body, base = baseURL) {
+  return fetch(`${base}${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -206,6 +213,13 @@ test('rejects wrong and missing passwords', async () => {
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: 'Invalid password' });
   }
+});
+
+test('refuses every login when no password is configured', async () => {
+  // docker compose passes an empty string when the variable is unset.
+  const unconfigured = await startServer('');
+  const response = await postJSON('/api/analytics/auth', { password: '' }, unconfigured);
+  assert.equal(response.status, 401);
 });
 
 test('does not let other websites read responses', async () => {

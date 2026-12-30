@@ -95,7 +95,7 @@ Three export options:
 
 ### Login
 - The server checks the password and returns a random session token. Every analytics request except the login needs that token.
-- A session ends after 12 hours, when the server restarts, or when the browser tab is closed.
+- The server accepts a token for 12 hours, or until it restarts. Logging out or closing the tab makes the browser forget it.
 - All users share one password.
 
 ### Best Practices
