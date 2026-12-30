@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs').promises;
 const path = require('path');
@@ -5,29 +6,14 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Analytics password - CHANGE THIS!
 const ANALYTICS_PASSWORD = process.env.ANALYTICS_PASSWORD;
+const SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
 
 // Middleware
 app.use(express.json());
 
 // Serve static React files from build directory
 app.use(express.static(path.join(__dirname, 'build')));
-
-// Enable CORS for external domains (optional, if needed)
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (origin && origin !== `http://localhost:${PORT}`) {
-    res.header('Access-Control-Allow-Origin', origin);
-    res.header('Access-Control-Allow-Credentials', 'true');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    if (req.method === 'OPTIONS') {
-      return res.sendStatus(200);
-    }
-  }
-  next();
-});
 
 // Tracking endpoint
 app.post('/api/track', async (req, res) => {
@@ -55,20 +41,34 @@ app.post('/api/track', async (req, res) => {
   }
 });
 
-// Analytics password authentication endpoint
-app.post('/api/analytics/auth', async (req, res) => {
-  try {
-    const { password } = req.body;
-    
-    if (password === ANALYTICS_PASSWORD) {
-      res.json({ success: true });
-    } else {
-      res.json({ success: false, message: 'Invalid password' });
-    }
-  } catch (error) {
-    console.error('Auth error:', error);
-    res.status(500).json({ error: 'Authentication failed' });
+// Sessions live in memory: a server restart logs everyone out.
+const sessions = new Map();
+
+const isCorrectPassword = (password) => {
+  // Without a configured password nobody gets in.
+  if (!ANALYTICS_PASSWORD || typeof password !== 'string') return false;
+  const digest = (value) => crypto.createHash('sha256').update(value).digest();
+  return crypto.timingSafeEqual(digest(password), digest(ANALYTICS_PASSWORD));
+};
+
+app.post('/api/analytics/auth', (req, res) => {
+  if (!isCorrectPassword(req.body.password)) {
+    return res.status(401).json({ error: 'Invalid password' });
   }
+  const token = crypto.randomBytes(32).toString('base64url');
+  sessions.set(token, Date.now() + SESSION_LIFETIME_MS);
+  res.json({ token });
+});
+
+// Guards every analytics route registered below, including ones added later.
+app.use('/api/analytics', (req, res, next) => {
+  const token = req.get('authorization')?.replace(/^Bearer /, '');
+  if (!(sessions.get(token) > Date.now())) {
+    sessions.delete(token);
+    return res.status(401).json({ error: 'Login required' });
+  }
+  res.set('Cache-Control', 'no-store');
+  next();
 });
 
 // Analytics summary endpoint (optional - for viewing stats)

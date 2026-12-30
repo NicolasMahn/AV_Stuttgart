@@ -45,7 +45,6 @@ RUN mkdir -p /app/analytics
 # Set environment variables with defaults
 ENV PORT=3001
 ENV NODE_ENV=production
-ENV ANALYTICS_PASSWORD=changeme
 
 # Expose server port
 EXPOSE 3001

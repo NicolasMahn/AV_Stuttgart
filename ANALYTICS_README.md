@@ -93,6 +93,13 @@ The server will:
 ### POST `/api/track`
 Receives and stores tracking events. Called automatically by the frontend.
 
+### POST `/api/analytics/auth`
+Exchanges the password for a session token. The endpoints below answer `401` without it:
+```bash
+TOKEN=$(curl -s http://localhost:3001/api/analytics/auth -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$ANALYTICS_PASSWORD\"}" | jq -r .token)
+```
+
 ### GET `/api/analytics/summary`
 Returns a summary of all tracked data:
 ```json
@@ -125,7 +132,7 @@ Returns a summary of all tracked data:
 ### GET `/api/analytics/export?date=YYYY-MM-DD`
 Export raw data for a specific date:
 ```bash
-curl http://localhost:3001/api/analytics/export?date=2024-11-14
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:3001/api/analytics/export?date=2024-11-14"
 ```
 
 ## Analyzing Data
@@ -204,7 +211,6 @@ To temporarily disable tracking:
 
 - Analytics files contain IP addresses (for spam detection)
 - Protect the `/analytics` directory from public access
-- Consider implementing authentication for analytics endpoints
 - Regularly rotate/archive old analytics files
 - Implement data retention policies (e.g., delete data older than 1 year)
 
